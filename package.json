@@ -1,11 +1,12 @@
 {
   "name": "movidesk-mcp",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "MCP server somente leitura para Movidesk (API) + Data Lake",
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
-    "dev": "node --watch --env-file=.env src/index.js"
+    "dev": "node --watch --env-file=.env src/index.js",
+    "test": "node --test test/*.test.js"
   },
   "license": "UNLICENSED",
   "dependencies": {

@@ -6,6 +6,11 @@ const dl = config.datalake;
 // bigint (int8) e numeric → Number quando seguro; senão mantém string
 pg.types.setTypeParser(20, (v) => (Number.isSafeInteger(Number(v)) ? Number(v) : v));
 pg.types.setTypeParser(1700, (v) => (Math.abs(Number(v)) < Number.MAX_SAFE_INTEGER ? Number(v) : v));
+// Datas como string no horário de Brasília (a sessão usa TimeZone America/Sao_Paulo):
+//   timestamptz → 2026-11-01T00:10:03.92-03:00 | timestamp → 2026-11-01T00:10:03 | date → 2026-11-01
+pg.types.setTypeParser(1184, (v) => v.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00'));
+pg.types.setTypeParser(1114, (v) => v.replace(' ', 'T'));
+pg.types.setTypeParser(1082, (v) => v);
 
 let pool = null;
 export function datalakeEnabled() {
@@ -39,6 +44,7 @@ export async function readOnly(sql, params = []) {
   try {
     await client.query('BEGIN TRANSACTION READ ONLY');
     await client.query(`SET LOCAL statement_timeout = ${Math.floor(dl.statementTimeoutMs)}`);
+    await client.query(`SET LOCAL timezone = 'America/Sao_Paulo'`);
     await client.query(`SET LOCAL search_path = ${dl.schemas.map((s) => `"${s}"`).join(', ')}`);
     const r = await client.query(sql, params);
     await client.query('COMMIT');
@@ -53,8 +59,8 @@ export async function readOnly(sql, params = []) {
 
 const FORBIDDEN = /\b(insert|update|delete|merge|drop|alter|create|truncate|grant|revoke|copy|call|do|vacuum|analyze|refresh|lock|listen|notify|set|reset|pg_sleep|pg_read_file|pg_ls_dir|lo_import|dblink)\b/i;
 
-/** Valida e envolve uma consulta do usuário com LIMIT. */
-export function wrapUserQuery(sql, maxRows) {
+/** Valida e envolve uma consulta do usuário com LIMIT/OFFSET (use ORDER BY para paginar com estabilidade). */
+export function wrapUserQuery(sql, maxRows, offset = 0) {
   let q = sql.trim().replace(/;\s*$/, '');
   if (q.includes(';')) throw new Error('Apenas uma instrução por vez.');
   if (!/^(select|with)\b/i.test(q)) throw new Error('Somente SELECT/WITH é permitido.');
@@ -67,5 +73,6 @@ export function wrapUserQuery(sql, maxRows) {
   const m = stripped.match(FORBIDDEN);
   if (m) throw new Error(`Palavra-chave não permitida: ${m[0]}`);
   const limit = Math.min(Math.max(1, maxRows), dl.maxRows);
-  return { sql: `SELECT * FROM (\n${q}\n) AS _q LIMIT ${limit + 1}`, limit };
+  const off = Math.max(0, Math.floor(offset));
+  return { sql: `SELECT * FROM (\n${q}\n) AS _q LIMIT ${limit + 1} OFFSET ${off}`, limit };
 }
